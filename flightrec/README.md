@@ -135,6 +135,7 @@ flightrec watch --marker-re 'step' --stall-s 600 --on-stall notify \
 
 flightrec live                 # until Ctrl-C
 python -m flightrec.mem_guard --kill-gb 20 --warn-used-gb 90
+python -m flightrec.thermal --dir /var/lib/flightrec   # persistent temperature log
 ```
 
 ### In-process phases
@@ -280,6 +281,31 @@ What to keep in mind: `mem_guard.py` writes its messages to the file given by `-
 
 ---
 
+## Thermal recorder
+
+`python -m flightrec.thermal` is an always-on log meant to survive a sudden power loss: the box can lose power with no warning when it runs hot, and a log in `/tmp` or the page cache is gone after exactly that. It samples every `--interval` seconds (default 1.0) into a persistent directory (`--dir`, default `/var/lib/flightrec`), flushes every line, fsyncs every 5 s and at once on any event, and keeps one file per day (`--keep-days`, default 14).
+
+Sensors, where present: the GPU (NVML, optional), the ACPI thermal zones, the NVMe drive, the ConnectX-7 chips and the WiFi module. Each is judged against its own limit (the NVML slowdown threshold for the GPU, the ACPI `critical` trip, hwmon `max` / `crit`), not one number for all. `--caution` and `--hot` are headroom in C below that limit; the defaults (12 and 4) are provisional starting values, and we have not tuned them from enough logged load to call them right.
+
+| File in `--dir` | Content |
+|---|---|
+| `thermal-YYYYMMDD.jsonl` | one sample per interval |
+| `events.jsonl` | level changes, thermal throttle reasons, start / stop, and `prev_unclean_end` when the previous run left no clean stop marker |
+| `thermal_now.json` | current values, session and hour high / low, headroom, clocks-event-reason state; replaced atomically for a dashboard to read |
+| `running.marker` | present while running; its absence at the next start is how an unclean end is noticed |
+
+The clocks-event-reason bitmask is known to fire spuriously on GB10 (see `sample_gpu.py`): the `sw_power_cap` bit flips about every second at idle on the boxes we tried. Only thermal bits raise events here, while the raw bits stay in every sample, so read the bits, the cumulative violation counters and the clock/power together. `--once` prints one reading and exits. `systemd/flightrec-thermal.service` is an example unit; set its user and paths first.
+
+`systemd/flightrec-gpuclock.service` is a separate, optional example that locks the GPU graphics clock to 208-2000 MHz (`nvidia-smi --lock-gpu-clocks`) as a software lever against heat, since we found no fan control exposed to Linux on these boxes. The 2000 MHz cap is a value that suited one machine; change it for yours, and remove the cap with `systemctl disable --now` (the unit resets the clocks on stop).
+
+Tested on two GB10 boxes with the unit running; the hardware-free logic has tests (`tests/test_thermal.py`), the sensor reads do not.
+
+### After-stop command for the memory guard
+
+`python -m flightrec.mem_guard --after-stop COMMAND` runs COMMAND once, detached and cut off after 120 s, after a breach has stopped the local containers: for example to stop the rest of a multi-host stack. It never blocks the guard or changes what the guard stopped, and a failure to start it is only logged. The command runs through `sh -c` with the guard's privileges, so only pass one you control.
+
+---
+
 ## Artifact layout
 
 Each `--out` directory is self-describing:
@@ -313,7 +339,7 @@ flightrec/           # Python package
 tests/               # pytest (synthetic fixtures; no GPU required)
 pyproject.toml
 PROTOCOLS.md
-systemd/             # example mem_guard unit
+systemd/             # example units: mem_guard, thermal recorder, GPU clock cap
 examples/baseline/   # optional sample aggregate JSON (illustrative)
 LICENSE              # MIT
 ```

@@ -1,0 +1,17 @@
+[Unit]
+Description=flightrec GPU clock cap — limits graphics/SM clock to 2000 MHz (idle stays at 208) to keep long video/compute runs under the thermal trip
+After=multi-user.target nvidia-persistenced.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/nvidia-smi --lock-gpu-clocks=208,2000
+ExecStop=/usr/bin/nvidia-smi --reset-gpu-clocks
+
+[Install]
+WantedBy=multi-user.target
+
+# Install:  sudo cp flightrec/systemd/flightrec-gpuclock.service /etc/systemd/system/
+#           sudo systemctl daemon-reload && sudo systemctl enable --now flightrec-gpuclock
+# Change the cap: edit 2000, then  sudo systemctl daemon-reload && sudo systemctl restart flightrec-gpuclock
+# Remove the cap: sudo systemctl disable --now flightrec-gpuclock   (ExecStop resets the clocks)
