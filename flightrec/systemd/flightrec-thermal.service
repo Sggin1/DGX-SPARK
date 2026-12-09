@@ -1,0 +1,25 @@
+[Unit]
+Description=flightrec thermal recorder — persistent temperature / clock-gating log that survives a sudden power loss
+After=multi-user.target nvidia-persistenced.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+# Set User/Group and ExecStart to your install paths.
+User=YOUR_USER
+Group=YOUR_GROUP
+# /var/lib/flightrec, created and owned by User= (persistent across reboots, unlike /tmp)
+StateDirectory=flightrec
+ExecStart=/path/to/venv/bin/python -m flightrec.thermal --dir /var/lib/flightrec --interval 1.0
+Restart=always
+RestartSec=2
+TimeoutStopSec=5
+
+[Install]
+WantedBy=multi-user.target
+
+# Install:  sudo cp flightrec/systemd/flightrec-thermal.service /etc/systemd/system/
+#           sudo systemctl daemon-reload && sudo systemctl enable --now flightrec-thermal
+# Read:     cat /var/lib/flightrec/thermal_now.json   (current + session/hour high-low + gating state)
+#           cat /var/lib/flightrec/events.jsonl        (level changes, thermal throttle reasons, start/stop/prev_unclean_end)
+#           /var/lib/flightrec/thermal-YYYYMMDD.jsonl  (one sample per second; 14 days kept)
